@@ -98,6 +98,9 @@ body.touch .hint{display:none}
 .note{background:var(--soft);border-radius:14px;padding:8px 12px;font-size:15px}
 .mut{color:var(--mut)}
 .hint{font-size:13px}
+.vol{display:grid;grid-template-columns:110px minmax(0,1fr) 52px;align-items:center;gap:12px;background:var(--soft);border-radius:14px;padding:6px 14px;margin-bottom:8px;font-weight:700}
+.vol input{width:100%;height:44px;accent-color:var(--g);margin:0}
+.vol output{text-align:right;font-weight:800}
 .q{background:var(--soft);border-radius:18px;padding:14px;font-size:18px;font-weight:700;margin:10px 0}
 .ac{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:12px;padding:7px 14px 7px 7px;border-radius:6px;background:linear-gradient(180deg,#45586d,#2b394a);border:2px solid #5d748c;color:#fff;overflow:hidden}
 .ac img{width:56px;height:56px;border-radius:4px;background:#18222e}
@@ -552,7 +555,7 @@ function drawS(g,s){switch(s.k){
 
 /* ================= TRẠNG THÁI ================= */
 const DEF=()=>({v:2,money:100,rep:20,bag:[],shelf:[],orders:[],un:{c:1,n:1},up:{},inv:{energy:1,clock:0,fix:0,horn:0},veh:{own:[],eq:null},fit:{own:['hat-g','hat-no','sh-g'],hat:'hat-g',sh:'sh-g'},ach:{},
- st:{picked:0,listed:0,sold:0,avoided:0,rev:0,zones:0,scammed:0,late:0,tips:0,gift:0,trash:0,visit:{c:1}},g:0,ground:[],trash:[],tr:0,time:30,nid:1,px:39.5*TS,py:31.6*TS,ban:0,mute:0,won:0,nextO:8,cafeT:0,boost:0,fresh:1});
+ st:{picked:0,listed:0,sold:0,avoided:0,rev:0,zones:0,scammed:0,late:0,tips:0,gift:0,trash:0,visit:{c:1}},g:0,ground:[],trash:[],tr:0,time:30,nid:1,px:39.5*TS,py:31.6*TS,ban:0,mute:0,vol:{m:.45,s:.8},won:0,nextO:8,cafeT:0,boost:0,fresh:1});
 let S=null,hadSave=false;
 const lv=id=>S.up[id]||0;
 const vehO=()=>VEH.find(v=>v.id===S.veh.eq);
@@ -567,9 +570,63 @@ const NP=[],FT=[],AN=[];
 let now=0,paused=true,near=null,DPR=1,Z=1,cam={x:0,y:0},vw=800,vh=600,curReg=0;
 
 /* ================= ÂM THANH ================= */
-let AC=null;
-function snd(f,d=.08,type='sine',v=.05,dl=0){if(!S||S.mute||!AC)return;try{const t=AC.currentTime+dl,o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d+.02)}catch(e){}}
-const SFX={pick:()=>{snd(660,.07);snd(990,.09,'sine',.05,.06)},coin:()=>{snd(880,.08,'triangle',.06);snd(1320,.14,'triangle',.06,.08)},bad:()=>snd(170,.3,'sawtooth',.035),ding:()=>{snd(1046,.1,'sine',.05);snd(1568,.16,'sine',.05,.11)},ach:()=>{snd(784,.1,'triangle',.06);snd(988,.1,'triangle',.06,.1);snd(1318,.25,'triangle',.06,.2)}};
+/* Nhạc và hiệu ứng đều tổng hợp bằng Web Audio, không dùng file ngoài. */
+const AU={C:null,M:null,m:null,s:null,nb:null,step:0,next:0,song:null,amb:3,lastStep:0};
+const mf=n=>440*2**((n-69)/12);
+function auInit(){if(AU.C)return;try{const C=new(window.AudioContext||window.webkitAudioContext)();AU.C=C;const comp=C.createDynamicsCompressor();comp.connect(C.destination);
+ AU.M=C.createGain();AU.M.connect(comp);AU.m=C.createGain();AU.s=C.createGain();AU.m.connect(AU.M);AU.s.connect(AU.M);
+ const b=C.createBuffer(1,C.sampleRate,C.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;AU.nb=b;setVol();AU.next=C.currentTime+.1;setInterval(sched,25)}catch(e){AU.C=null}}
+function setVol(){if(!AU.C||!S)return;const t=AU.C.currentTime;AU.M.gain.setTargetAtTime(S.mute?0:1,t,.05);AU.m.gain.setTargetAtTime(S.vol.m*.55,t,.05);AU.s.gain.setTargetAtTime(S.vol.s,t,.05)}
+function tone(dst,type,f,t,a,d,v,f2,flt){const C=AU.C,o=C.createOscillator(),g=C.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+a+d);
+ g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);let n=o;if(flt){const q=C.createBiquadFilter();q.type=flt[0];q.frequency.value=flt[1];q.Q.value=flt[2]||1;o.connect(q);n=q}n.connect(g);g.connect(dst);o.start(t);o.stop(t+a+d+.05)}
+function nz(dst,t,d,v,type,f,q=1,f2){const C=AU.C,s=C.createBufferSource(),fl=C.createBiquadFilter(),g=C.createGain();s.buffer=AU.nb;fl.type=type;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+d);fl.Q.value=q;
+ g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);s.connect(fl);fl.connect(g);g.connect(dst);s.start(t,Math.random()*.5);s.stop(t+d+.02)}
+const auOk=()=>AU.C&&AU.C.state==='running'&&S;
+const SONGS={
+ day:{bpm:112,ch:[[60,64,67],[57,60,64],[53,57,60],[55,59,62],[60,64,67],[57,60,64],[50,53,57],[55,59,62]],
+  mel:[[76,79,81,79,76,0,74,72],[69,72,76,0,74,72,69,0],[72,0,77,76,74,72,74,0],[74,0,79,0,77,76,74,0],[76,79,84,0,81,79,76,79],[81,0,79,76,74,0,76,0],[77,76,74,72,74,0,69,0],[71,74,79,0,74,0,71,0]]},
+ night:{bpm:76,ch:[[57,60,64],[53,57,60],[48,52,55],[55,59,62]],
+  mel:[[0,0,76,0,0,0,72,0],[0,0,74,0,72,0,0,0],[0,0,67,0,72,0,76,0],[0,0,74,0,0,0,0,0]]}};
+function sched(){if(!auOk())return;const C=AU.C;if(AU.next<C.currentTime-.5)AU.next=C.currentTime+.05;
+ while(AU.next<C.currentTime+.15){const want=SONGS[NF>.5?'night':'day'];if(!AU.song||(AU.song!==want&&AU.step%(AU.song.ch.length*8)===0)){AU.song=want;AU.step=0}
+  playStep(AU.song,AU.step,AU.next);AU.next+=60/AU.song.bpm/2;AU.step++}}
+function playStep(sg,st,t){const m=AU.m,bar=Math.floor(st/8)%sg.ch.length,e=st%8,ch=sg.ch[bar],n=sg.mel[bar][e],ed=60/sg.bpm/2;
+ if(sg===SONGS.day){
+  if(n){tone(m,'triangle',mf(n),t,.005,ed*1.6,.16);tone(m,'square',mf(n),t,.005,ed*.9,.025,0,['lowpass',2400])}
+  if(e===0||e===4)tone(m,'sine',120,t,.002,.16,.35,45);
+  if(e===2||e===6){nz(m,t,.09,.06,'bandpass',1800,.8);ch.forEach(c=>tone(m,'triangle',mf(c+12),t,.004,.12,.045))}
+  if(e%2)nz(m,t,.035,.045,'highpass',7000);
+  if(e===0||e===3||e===4||e===7)tone(m,'triangle',mf(ch[0]-12+(e===3||e===7?7:0)),t,.005,ed*.9,.22)}
+ else{
+  if(e===0){ch.forEach(c=>{tone(m,'sine',mf(c),t,.6,ed*7,.06);tone(m,'sine',mf(c)*1.005,t,.6,ed*7,.04)});tone(m,'triangle',mf(ch[0]-12),t,.05,ed*6,.12)}
+  if(n){tone(m,'sine',mf(n),t,.004,1.1,.12);tone(m,'sine',mf(n)*2,t,.004,.5,.035)}
+  if(e===4)tone(m,'sine',mf(ch[1]+12),t,.004,.7,.04)}}
+const sx=fn=>{if(auOk())fn(AU.s,AU.C.currentTime)};
+const SFX={
+ pick:()=>sx((d,t)=>{tone(d,'sine',660,t,.005,.07,.18,990);tone(d,'triangle',990,t+.05,.005,.1,.12,1320)}),
+ coin:()=>sx((d,t)=>{tone(d,'square',988,t,.003,.07,.07,0,['lowpass',4000]);tone(d,'square',1319,t+.07,.003,.25,.07,0,['lowpass',4000])}),
+ cash:()=>sx((d,t)=>{nz(d,t,.06,.12,'bandpass',3000,2);tone(d,'triangle',1568,t+.03,.003,.12,.12);tone(d,'triangle',2093,t+.1,.003,.35,.12);tone(d,'sine',2637,t+.1,.003,.4,.05)}),
+ ding:()=>sx((d,t)=>[1047,1319,1568].forEach((f,i)=>tone(d,'sine',f,t+i*.09,.005,.25,.14))),
+ bad:()=>sx((d,t)=>{tone(d,'sawtooth',220,t,.01,.18,.09,180,['lowpass',1200]);tone(d,'sawtooth',165,t+.18,.01,.3,.09,120,['lowpass',1000])}),
+ ach:()=>sx((d,t)=>{[784,988,1175,1568].forEach((f,i)=>tone(d,'triangle',f,t+i*.08,.005,i===3?.6:.15,.12));tone(d,'sine',2093,t+.32,.01,.6,.05)}),
+ ui:()=>sx((d,t)=>tone(d,'sine',880,t,.002,.04,.06,660)),
+ unlock:()=>sx((d,t)=>{nz(d,t,.5,.08,'bandpass',400,1,3000);[523,659,784,1047].forEach((f,i)=>tone(d,'triangle',f,t+.25+i*.06,.005,.5,.1))}),
+ whoosh:()=>sx((d,t)=>nz(d,t,.35,.45,'bandpass',300,1.2,2500)),
+ sus:()=>sx((d,t)=>{tone(d,'triangle',196,t,.01,.25,.14);tone(d,'triangle',185,t+.28,.01,.45,.14)}),
+ tick:()=>sx((d,t)=>tone(d,'square',1800,t,.001,.03,.04,0,['highpass',1000])),
+ step:()=>sx((d,t)=>nz(d,t,.05,.04+Math.random()*.03,'lowpass',500+Math.random()*300)),
+ quack:()=>sx((d,t)=>{for(let i=0;i<2;i++)tone(d,'sawtooth',380-i*30,t+i*.16,.01,.11,.14,300,['bandpass',1100,3])}),
+ chirp:()=>sx((d,t)=>{const n=2+Math.floor(Math.random()*3),b=2400+Math.random()*1200;for(let i=0;i<n;i++)tone(d,'sine',b,t+i*.11,.005,.07,.03,b*1.35)}),
+ cricket:()=>sx((d,t)=>{for(let i=0;i<3;i++)tone(d,'sine',4300,t+i*.06,.003,.03,.015)}),
+ morning:()=>sx((d,t)=>[659,784,1047,1319].forEach((f,i)=>tone(d,'sine',f,t+i*.14,.01,.6,.07))),
+ chime:()=>sx((d,t)=>{tone(d,'sine',1319,t,.005,.4,.06);tone(d,'sine',1760,t+.1,.005,.5,.05)})};
+let tickT=1,lastDay=0;
+function sndTick(dt){if(!S)return;
+ if(PL.mv&&!S.veh.eq){const k=Math.floor(PL.ph/Math.PI);if(k!==AU.lastStep){AU.lastStep=k;SFX.step()}}
+ tickT-=dt;if(tickT<=0){tickT=1;if(S.orders.some(o=>o.st==='act'&&o.left<10))SFX.tick()}
+ AU.amb-=dt;if(AU.amb<=0){if(NF>.5){AU.amb=rnd(1.5,4);SFX.cricket()}else{AU.amb=rnd(4,10);SFX.chirp()}}
+ if(Math.random()<dt*.15&&AN.some(a=>a.k==='duck'&&dist(a.x,a.y,PL.x,PL.y)<260))SFX.quack();
+ const dn=dayN();if(dn!==lastDay){if(lastDay)SFX.morning();lastDay=dn}}
 
 /* ================= VA CHẠM ================= */
 const gateAt=(x,y)=>REG.some(r=>r.gate&&!S.un[r.id]&&x>=r.gate[0]&&x<r.gate[0]+r.gate[2]&&y>=r.gate[1]&&y<r.gate[1]+r.gate[3]);
@@ -606,7 +663,7 @@ function addRep(d,quiet){S.rep=Math.max(0,S.rep+d);if(!quiet&&d)addFt((d>0?'+':'
  if(!S.ban&&S.rep<10){S.ban=1;S.orders=S.orders.filter(o=>o.st!=='pend');toast('Uy tín quá thấp: tài khoản bị hạn chế nhận đơn','bad')}
  else if(S.ban&&S.rep>=15){S.ban=0;S.st.unban=sv('unban')+1;toast('Đã gỡ hạn chế. Bạn lại nhận đơn được rồi!','good')}}
 let P=null,newConfirm=0,touch=false;
-function openP(def,t=0){P=Object.assign({t,pg:0},def);$('#pc').classList.toggle('sm',!!def.small);$('#panel').hidden=false;renderP()}
+function openP(def,t=0){SFX.ui();P=Object.assign({t,pg:0},def);$('#pc').classList.toggle('sm',!!def.small);$('#panel').hidden=false;renderP()}
 function closeP(){P=null;newConfirm=0;$('#panel').hidden=true}
 function renderP(){if(!P)return;const tabs=P.tabs||[{n:'',html:P.html}];P.t=(P.t+tabs.length)%tabs.length;const tb=tabs[P.t];
  let h=`<div class="ph"><h2>${P.title}</h2></div>`;
@@ -667,12 +724,14 @@ function pAch(t=0){const nOn=ACH.filter(a=>S.ach[a.id]).length;
   .concat(CATS.map(c=>({n:c.n,head:()=>`<span class="mut">Đã mở ${ACH.filter(a=>a.c===c.id&&S.ach[a.id]).length}/${ACH.filter(a=>a.c===c.id).length} thành tựu ${c.n.toLowerCase()}.</span>`,list:()=>ACH.filter(a=>a.c===c.id).sort((a,b)=>(S.ach[b.id]?1:0)-(S.ach[a.id]?1:0)),cw:300,ch:76,card:a=>achHTML(a)})))},t)}
 function pMenu(t=0){openP({title:'Menu',tabs:[
  {n:'Cách chơi',cw:240,ch:78,card:([a,b])=>`<div class="sgc"><b>${a}</b>${b}</div>`,list:()=>[['1. Nhặt đồ','Đi ngang qua món đồ là tự nhặt vào túi.'],['2. Bày bán','Tới quầy ReMarket, chọn giá rẻ, vừa hoặc cao.'],['3. Nhận đơn','Có đơn thì nhận, lấy đúng món ở quầy.'],['4. Đi giao','Tới nhà có vòng tròn cam, bấm E để giao.'],['Uy tín','Giao nhanh được cộng. Trễ, nhầm, sai mô tả bị trừ.'],['Lừa đảo','Đòi chuyển trước, hỏi OTP, gửi link lạ: từ chối!'],['Bị hạn chế','Dưới 10 uy tín: dọn rác hoặc cho tặng để gỡ.'],['Mua sắm','Cửa hàng có xe, vật phẩm, trang phục, mở khu.'],['Phá đảo',`Xong ${GOALS.length} mục tiêu và ${ACH.length} thành tựu. Cần ít nhất 12 giờ chơi.`]]},
- {n:'Phím tắt',cw:180,ch:62,card:([a,b])=>`<div class="sgc"><b>${a}</b>${b}</div>`,list:()=>[['W A S D','Di chuyển'],['E hoặc Space','Tương tác'],['O','Đơn hàng'],['B','Cửa hàng'],['T','Thành tựu'],['M','Menu'],['1 – 4','Dùng vật phẩm'],['← →','Đổi tab trong bảng'],['↑ ↓','Đổi trang trong bảng'],['Esc','Đóng bảng']]},
+ {n:'Phím tắt',cw:180,ch:62,card:([a,b])=>`<div class="sgc"><b>${a}</b>${b}</div>`,list:()=>[['W A S D','Di chuyển'],['E hoặc Space','Tương tác'],['O','Đơn hàng'],['B','Cửa hàng'],['T','Thành tựu'],['M','Menu'],['1 – 4','Dùng vật phẩm'],['← →','Đổi tab trong bảng'],['↑ ↓','Đổi trang trong bảng'],['N','Bật/tắt nhạc'],['Esc','Đóng bảng']]},
  {n:'Thống kê',cw:180,ch:62,card:([a,b])=>`<div class="sgc"><b>${a}</b>${b}</div>`,list:()=>[[S.st.sold,'đơn đã giao'],[fmt(S.st.rev),'doanh số'],[S.st.tips,'lần được tip'],[S.st.avoided,'vụ lừa đã né'],[S.st.scammed,'lần bị lừa'],[S.st.picked,'món đã nhặt'],[S.st.gift||0,'món đã tặng'],[S.st.trash,'bao rác đã dọn'],[Math.floor(sv('steps')).toLocaleString('vi-VN'),'bước chân'],[Object.keys(S.st.visit).length+'/9','khu đã ghé'],[ACH.filter(a=>S.ach[a.id]).length+'/'+ACH.length,'thành tựu'],['Ngày '+(Math.floor(S.time/DAY)+1),'thời gian chơi']]},
- {n:'Cài đặt',html:()=>`<div class="bs"><button class="b" data-a="mute">${S.mute?'Bật âm thanh':'Tắt âm thanh'}</button><button class="b r" data-a="new">${newConfirm?'Bấm lần nữa để xóa ván hiện tại':'Chơi ván mới'}</button></div><p class="mut">Game tự lưu trong trình duyệt này.</p>`}]},t)}
+ {n:'Cài đặt',html:()=>`<div class="vol"><label for="vm">Nhạc nền</label><input type="range" id="vm" min="0" max="100" value="${Math.round(S.vol.m*100)}"><output id="vmo">${Math.round(S.vol.m*100)}%</output></div>
+  <div class="vol"><label for="vs">Hiệu ứng</label><input type="range" id="vs" min="0" max="100" value="${Math.round(S.vol.s*100)}"><output id="vso">${Math.round(S.vol.s*100)}%</output></div>
+  <div class="bs"><button class="b" data-a="mute">${S.mute?'Bật lại âm thanh':'Tắt hết âm thanh'}</button><button class="b r" data-a="new">${newConfirm?'Bấm lần nữa để xóa ván hiện tại':'Chơi ván mới'}</button></div><p class="mut">Game tự lưu trong trình duyệt này.</p>`}]},t)}
 function res(title,body,kind){openP({title:`<span style="color:${kind==='good'?'var(--g)':'var(--r)'}">${title}</span>`,small:1,html:()=>`<div class="note">${body}</div><div class="bs"><button class="b g" data-a="x">Tiếp tục</button></div>`})}
 function pDeliver(oid){const o=findO(oid);if(!o)return;openP({title:`Giao cho bạn ${esc(o.b.n)}`,tabs:[{n:'Chọn món',head:()=>{const q=findO(oid);return q?`<div class="note">Khách đặt: <b>${desc(q)}</b> · trả ${fmt(q.p)}${q.st==='late'?' · <b style="color:var(--r)">đang trễ</b>':''}</div>`:''},list:()=>findO(oid)?S.bag:[],empty:'Túi đang trống. Về quầy lấy đúng món trước đã.',card:i=>itCard(i,`<button class="b g" data-a="dlv" data-o="${oid}" data-id="${i.id}">Giao món này</button>`,`Giá gốc ${fmt(i.v)}`)}]})}
-function pAsk(oid,iid){const o=findO(oid);openP({title:`Bạn ${esc(o.b.n)} nhắn`,small:1,html:()=>`<div class="q">“${o.scam?SCAM[o.q]:ODD[o.q]}”</div><p class="mut">Bạn trả lời sao?</p><div class="bs"><button class="b g" data-a="ans" data-o="${oid}" data-id="${iid}" data-y="1">Đồng ý</button><button class="b r" data-a="ans" data-o="${oid}" data-id="${iid}" data-y="0">Từ chối</button></div>`})}
+function pAsk(oid,iid){const o=findO(oid);SFX.sus();openP({title:`Bạn ${esc(o.b.n)} nhắn`,small:1,html:()=>`<div class="q">“${o.scam?SCAM[o.q]:ODD[o.q]}”</div><p class="mut">Bạn trả lời sao?</p><div class="bs"><button class="b g" data-a="ans" data-o="${oid}" data-id="${iid}" data-y="1">Đồng ý</button><button class="b r" data-a="ans" data-o="${oid}" data-id="${iid}" data-y="0">Từ chối</button></div>`})}
 function pWin(){openP({title:'ReMarket đạt 20 triệu doanh số!',small:1,html:()=>`<p>Bạn đã giao ${S.st.sold} đơn, né ${S.st.avoided} vụ lừa và gom được ${Math.floor(S.rep)} uy tín. Cả Hòa Lạc biết tới quầy ReMarket rồi.</p><p class="mut">Bạn vẫn chơi tiếp được để mở hết thành tựu.</p><div class="bs"><button class="b g" data-a="x">Chơi tiếp</button></div>`})}
 
 /* ================= LUẬT CHƠI ================= */
@@ -695,7 +754,7 @@ function finish(o,it,mode){closeP();S.bag=S.bag.filter(i=>i!==it);rmO(o);const l
  if(o.tag===2)S.st.highSold=1;if(o.t==='laptop'||o.t==='camera')S.st.lux=1;if(o.t==='guitar')S.st.guitar=sv('guitar')+1;
  if(!late){S.st.ontime=sv('ontime')+1;S.st.streak=sv('streak')+1;S.st.bestStreak=Math.max(sv('bestStreak'),S.st.streak);if(o.left/o.time>.7)S.st.fast=1}else brk();
  if(NF>.5)S.st.nightDel=1;
- addRep(late?-3:2+(fast?1:0));SFX.coin();addFt('+'+fmt(price+tip),'#0f8a5f',PL.x,PL.y-72);
+ addRep(late?-3:2+(fast?1:0));SFX.cash();addFt('+'+fmt(price+tip),'#0f8a5f',PL.x,PL.y-72);
  toast(late?`Giao trễ: khách chỉ trả ${fmt(price)}`:mode==='meh'?`Khách hơi phật ý nhưng vẫn mua: +${fmt(price)}`:`Giao thành công! +${fmt(price)}${tip?` · tip ${fmt(tip)}`:''}`,late?'bad':'good')}
 function answer(o,it,yes){
  if(o.scam){rmO(o);if(yes){S.st.scammed++;SFX.bad();let loss='';
@@ -704,21 +763,21 @@ function answer(o,it,yes){
    res('Bị lừa mất rồi!',`${loss}<br><br>Bài học: ${SCAMT[o.q]}`,'bad')}
   else{S.st.avoided++;S.st['av'+o.q]=sv('av'+o.q)+1;addRep(3);SFX.coin();res('Tỉnh táo đấy!',`Bạn đã từ chối và ${esc(o.b.n)} lặng lẽ rời đi. ${SCAMT[o.q]}`,'good')}return}
  finish(o,it,yes?'ok':'meh')}
-function unlock(id){const i=RI(id),r=REG[i];if(S.un[id]||canUnl(r))return;S.money-=r.cost;S.un[id]=1;S.st.zones++;SFX.ding();toast(`Đã mở khóa ${r.n}!`,'good');for(let k=0;k<(id==='m'?8:4);k++)addNpc(i);addAnimals(i);for(let k=0;k<4;k++)spawnItem()}
+function unlock(id){const i=RI(id),r=REG[i];if(S.un[id]||canUnl(r))return;S.money-=r.cost;S.un[id]=1;S.st.zones++;SFX.unlock();toast(`Đã mở khóa ${r.n}!`,'good');for(let k=0;k<(id==='m'?8:4);k++)addNpc(i);addAnimals(i);for(let k=0;k<4;k++)spawnItem()}
 function useCons(id){if(paused||P)return;if(!(S.inv[id]>0)){toast(`Hết ${CONS.find(c=>c.id===id).n.toLowerCase()}. Mua thêm ở Cửa hàng`,'bad');return}
- if(id==='energy'){S.boost=45;toast('Tăng tốc 45 giây!','good')}
+ if(id==='energy'){S.boost=45;SFX.whoosh();toast('Tăng tốc 45 giây!','good')}
  else if(id==='clock'){const A=S.orders.filter(o=>o.st!=='pend');if(!A.length){toast('Chưa có đơn nào đang giao','bad');return}A.forEach(o=>{if(o.st==='late'){o.st='act';o.left=30}else{o.left+=30;o.time+=30}});toast('Mọi đơn được thêm 30 giây','good')}
  else if(id==='fix'){const c=S.bag.filter(i=>i.qi>0).sort((a,b)=>b.v-a.v)[0];if(!c){toast('Không có món nào cần sửa trong túi','bad');return}const old=c.qi;c.qi--;c.v=r5(c.v/CND[old].m*CND[c.qi].m);toast(`Đã sửa ${IT[c.t].n.toLowerCase()}: giờ ${CND[c.qi].n.toLowerCase()}, giá gốc ${fmt(c.v)}`,'good')}
  else if(id==='horn'){if(!genOrder(true)){toast(S.ban?'Đang bị hạn chế, không gọi được đơn':'Kệ không còn món nào để rao','bad');return}}
  S.inv[id]--;S.st.used=sv('used')+1;SFX.pick();hud()}
 function interact(){if(paused||P||!near)return;const n=near;
  if(n.k==='stall')pStall();else if(n.k==='shop')pShop();else if(n.k==='vstall')pShop(2);else if(n.k==='gift')pGift();else if(n.k==='gate')pGate(n.i);else if(n.k==='door')pDeliver(n.o.id);
- else if(n.k==='bin'){const g=S.tr*(S.ban?2:1);S.st.trash+=S.tr;S.tr=0;addRep(g);SFX.coin();toast(`Đã dọn rác: +${g} uy tín`,'good')}}
+ else if(n.k==='bin'){const g=S.tr*(S.ban?2:1);S.st.trash+=S.tr;S.tr=0;addRep(g);SFX.whoosh();SFX.coin();toast(`Đã dọn rác: +${g} uy tín`,'good')}}
 function act(a,d){
  const it=d.id?S.bag.find(i=>i.id==d.id):null,o=d.o?findO(d.o):null;
  switch(a){
  case'x':closeP();return;
- case'tab':P.t+=+d.d;P.pg=0;break;case'tabi':P.t=+d.i;P.pg=0;break;case'pg':P.pg+=+d.d;break;
+ case'tab':P.t+=+d.d;P.pg=0;SFX.ui();break;case'tabi':P.t=+d.i;P.pg=0;SFX.ui();break;case'pg':P.pg+=+d.d;SFX.ui();break;
  case'list':if(!it)break;if(S.shelf.length>=slots()){toast('Kệ đầy rồi','bad');break}S.bag=S.bag.filter(i=>i!==it);S.shelf.push({...it,tag:+d.tag});S.st.listed++;if(S.shelf.length>=slots())S.st.shelfFull=1;SFX.pick();break;
  case'all':for(const i of[...S.bag]){if(S.shelf.length>=slots())break;S.bag=S.bag.filter(x=>x!==i);S.shelf.push({...i,tag:1});S.st.listed++}if(S.shelf.length>=slots())S.st.shelfFull=1;SFX.pick();break;
  case'take':{const s=S.shelf.find(i=>i.id==d.id);if(!s)break;if(S.bag.length>=cap()){toast('Túi đầy rồi','bad');break}S.shelf=S.shelf.filter(i=>i!==s);const{tag,...rest}=s;S.bag.push(rest);SFX.pick();break}
@@ -735,11 +794,12 @@ function act(a,d){
  case'give':if(!it)break;S.bag=S.bag.filter(i=>i!==it);S.st.gift++;addRep(giftRep(it));SFX.coin();break;
  case'dlv':if(o&&it)deliver(o,it);return;
  case'ans':if(o&&it)answer(o,it,d.y==='1');else closeP();return;
- case'mute':S.mute=S.mute?0:1;break;
+ case'mute':S.mute=S.mute?0:1;setVol();break;
  case'new':if(!newConfirm){newConfirm=1;break}S=DEF();setLook();initWorld();closeP();toast('Đã bắt đầu ván mới','good');return;
  }
  if(P){if(P.tabs&&P.tabs[P.t]&&P.tabs[P.t].n.startsWith('Túi đồ'))P.tabs[0].n=`Túi đồ ${S.bag.length}/${cap()}`;renderP()}hud()}
 $('#panel').addEventListener('click',e=>{if(e.target===e.currentTarget){closeP();return}const b=e.target.closest('[data-a]');if(b&&!b.disabled)act(b.dataset.a,b.dataset)});
+$('#panel').addEventListener('input',e=>{const el_=e.target;if(el_.id!=='vm'&&el_.id!=='vs')return;const v=+el_.value/100;if(el_.id==='vm')S.vol.m=v;else{S.vol.s=v;SFX.pick()}$('#'+el_.id+'o').textContent=el_.value+'%';setVol()});
 let pDown=0;$('#panel').addEventListener('pointerdown',()=>{pDown=1});addEventListener('pointerup',()=>setTimeout(()=>{pDown=0},80));addEventListener('pointercancel',()=>{pDown=0});
 
 /* ================= THÀNH TỰU ================= */
@@ -760,7 +820,7 @@ let spT=0,trT=0,gT=0,hT=0,lT=0,svT=0,fullT=0,lastNear='';
 function update(dt){now+=dt;S.time+=dt;NF=nightF();if(S.boost>0)S.boost=Math.max(0,S.boost-dt);
  const v=P?{x:0,y:0}:input(),m=Math.min(1,Math.hypot(v.x,v.y));PL.mv=m>.1;
  if(PL.mv){const sp=speed()*dt,ox=PL.x,oy=PL.y,nx=PL.x+v.x*sp,ny=PL.y+v.y*sp;if(!blocked(nx,PL.y,14))PL.x=nx;if(!blocked(PL.x,ny,14))PL.y=ny;S.st.steps=sv('steps')+dist(ox,oy,PL.x,PL.y)/24;PL.ph+=dt*11*m;if(Math.abs(v.x)>.15)PL.dir=v.x>0?1:-1;PL.back=v.y<-Math.abs(v.x)?1:0}
- const rg=rgAt(PL.x,PL.y);if(rg>=0&&rg!==curReg){curReg=rg;if(!S.st.visit[REG[rg].id]){S.st.visit[REG[rg].id]=1;toast(`Lần đầu tới ${REG[rg].n}`,'good')}$('#where').textContent=REG[rg].n}
+ const rg=rgAt(PL.x,PL.y);if(rg>=0&&rg!==curReg){curReg=rg;if(!S.st.visit[REG[rg].id]){S.st.visit[REG[rg].id]=1;SFX.chime();toast(`Lần đầu tới ${REG[rg].n}`,'good')}$('#where').textContent=REG[rg].n}
  for(const it of[...S.ground])if(dist(it.x,it.y,PL.x,PL.y)<36){if(S.bag.length<cap()){S.ground=S.ground.filter(x=>x!==it);const{x,y,r,...rest}=it;S.bag.push(rest);S.st.picked++;if(it.v>=600)S.st.rare=1;SFX.pick();addFt('+'+IT[it.t].n,'#33291f',it.x,it.y-40)}else if(now-fullT>2.5){fullT=now;addFt('Túi đầy! Về quầy bày bán','#e5484d')}}
  for(const t of[...S.trash])if(dist(t.x,t.y,PL.x,PL.y)<34&&S.tr<tcap()){S.trash=S.trash.filter(x=>x!==t);S.tr++;SFX.pick()}
  for(const n of NP)updMover(n,dt,58,(x,y)=>rgAt(x,y)===n.r&&!blocked(x,y,10));
@@ -774,7 +834,7 @@ function update(dt){now+=dt;S.time+=dt;NF=nightF();if(S.boost>0)S.boost=Math.max
  S.nextO-=dt;if(S.nextO<=0){S.nextO=14/(1+.12*tier()+.3*lv('sign'))*(NF>.5?1.6:1)*rnd(.75,1.3);genOrder()}
  if(lv('cafe')){S.cafeT+=dt;if(S.cafeT>=60){S.cafeT=0;const c=[0,50,150,400][lv('cafe')];S.money+=c;toast(`Quán cà phê trả phí quảng cáo: +${fmt(c)}`,'good')}}
  gT-=dt;if(gT<=0){gT=.5;const Gl=GOALS[S.g];if(Gl&&gval(Gl)>=Gl.v){S.g++;if(Gl.m)S.money+=Gl.m;if(Gl.r)addRep(Gl.r,true);SFX.coin();toast(`Xong mục tiêu: ${Gl.n}! Thưởng ${Gl.m?fmt(Gl.m):'+'+Gl.r+' uy tín'}`,'good');if(Gl.win&&!S.won){S.won=1;pWin()}}checkAch()}
- achTick(dt);
+ achTick(dt);sndTick(dt);
  for(const f of FT)f.t+=dt;while(FT.length&&FT[0].t>1.4)FT.shift();
  near=nearest();const key=near?near.k+near.s:'';
  if(key!==lastNear){lastNear=key;const b=$('#act');if(near){b.disabled=false;b.innerHTML=`${esc(near.l)}<small>${esc(near.s)}</small>`}else{b.disabled=true;b.innerHTML='Đi quanh<small>để nhặt đồ</small>'}}
@@ -841,7 +901,7 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase(),onBtn=e.target.closes
  if(P){if(k==='escape'){closeP();return}if(k==='arrowleft'||k==='arrowright'){e.preventDefault();if(P.tabs&&P.tabs.length>1){P.t+=k==='arrowleft'?-1:1;P.pg=0;renderP()}return}
   if(k==='arrowup'||k==='arrowdown'){e.preventDefault();if(P.pages>1){P.pg=clamp(P.pg+(k==='arrowup'?-1:1),0,P.pages-1);renderP()}return}return}
  if(k===' '||k.startsWith('arrow'))e.preventDefault();K[k]=1;
- if(!e.repeat){if(k==='e'||k===' '||(k==='enter'&&!onBtn))interact();else if(k==='o')pOrders();else if(k==='b'||k==='u')pShop();else if(k==='t'||k==='g')pAch();else if(k==='m')pMenu();else if(k>='1'&&k<='4')useCons(CONS[+k-1].id)}});
+ if(!e.repeat){if(k==='e'||k===' '||(k==='enter'&&!onBtn))interact();else if(k==='o')pOrders();else if(k==='b'||k==='u')pShop();else if(k==='t'||k==='g')pAch();else if(k==='m')pMenu();else if(k==='n'){S.vol.m=S.vol.m>0?0:.45;setVol();toast(S.vol.m?'Đã bật nhạc':'Đã tắt nhạc')}else if(k>='1'&&k<='4')useCons(CONS[+k-1].id)}});
 addEventListener('keyup',e=>{K[e.key.toLowerCase()]=0});
 addEventListener('blur',()=>{for(const k in K)K[k]=0});
 const joy=$('#joy'),knob=$('#knob');
@@ -859,10 +919,10 @@ $('#bO').addEventListener('click',guard(()=>pOrders()));$('#bS').addEventListene
 const KEY='remarket-chay-don-v2';
 function save(){if(!S)return;S.px=PL.x;S.py=PL.y;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.v===2)return s}catch(e){}return null}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){save();AU.C&&AU.C.suspend()}else if(AU.C&&!paused)AU.C.resume()});
 function initWorld(){PL.x=S.px;PL.y=S.py;NP.length=0;AN.length=0;FT.length=0;openRegs().forEach(i=>{for(let k=0;k<(REG[i].id==='m'?8:i?5:3);k++)addNpc(i);addAnimals(i)});
  if(S.fresh){S.fresh=0;for(let k=0;k<14;k++)spawnItem();spawnTrash();spawnTrash()}curReg=rgAt(PL.x,PL.y);$('#where').textContent=REG[curReg]?.n||'';lastNear='~';hotKey='';hud()}
-function startGame(fresh){if(fresh){S=DEF();setLook();initWorld()}try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume&&AC.resume()}catch(e){}
+function startGame(fresh){if(fresh){S=DEF();setLook();initWorld()}auInit();try{AU.C&&AU.C.resume()}catch(e){}setVol();
  $('#start').hidden=true;paused=false;if(fresh||!hadSave)toast('Đi nhặt đồ quanh bản đồ, rồi mang về quầy ReMarket','good')}
 $('#go').addEventListener('click',()=>startGame(false));$('#fresh').addEventListener('click',()=>startGame(true));
 function boot(data){const s=(data&&data.v===2)?data:load();hadSave=!!s;const D=DEF();S=Object.assign(D,s||{});S.st=Object.assign(D.st,S.st||{});S.st.visit=S.st.visit||{c:1};
